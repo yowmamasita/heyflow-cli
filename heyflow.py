@@ -531,9 +531,15 @@ async def cmd_domain_delete(page, args):
 # Webhooks
 #
 # Heyflow webhooks fire on form submission events. All CRUD operations
-# use POST (not REST-style PUT/DELETE). The webhook object shape:
+# use POST (not REST-style PUT/DELETE).
 #
-#   flowID:       string        -- flow this webhook belongs to
+# Payload structure (verified by UI capture):
+#   CREATE:  {flowID: string, data: {pushURL, method, event, sendFields,
+#             fieldsKey, headers?, displayName?, active, creator}}
+#   UPDATE:  {flowID: string, hookID: string, data: {<full webhook obj>}}
+#   DELETE:  {flowID: string, hookID: string}
+#
+# The webhook data object fields:
 #   pushURL:      string        -- target URL to receive the POST
 #   method:       string        -- HTTP method (usually "POST")
 #   event:        string        -- trigger event ("response.created")
@@ -542,7 +548,8 @@ async def cmd_domain_delete(page, args):
 #   headers:      object        -- custom HTTP headers (e.g. API keys)
 #   displayName:  string        -- human-readable label
 #   active:       bool          -- whether the webhook is enabled
-#   id:           string        -- webhook ID (set by server)
+#   creator:      string        -- "user" (set on create)
+#   id:           string        -- webhook ID (set by server, used as hookID)
 # ---------------------------------------------------------------------------
 
 
@@ -566,35 +573,37 @@ async def cmd_webhooks(page, args):
 
 
 async def cmd_webhook_create(page, args):
-    """POST /webhook/create <webhook-object>
+    """POST /webhook/create {flowID: string, data: {pushURL, method, event, ...}}
        Convenience args build the object; use --stdin for full control."""
-    body = {
-        "flowID": args.flow_id,
-        "pushURL": args.url,
-        "method": "POST",
-        "event": "response.created",
-        "sendFields": True,
-        "fieldsKey": "label",
-        "displayName": args.name or args.url,
-        "active": True,
-    }
-    if args.headers:
-        body["headers"] = json.loads(args.headers)
     if args.stdin:
         body = read_stdin_json()
+    else:
+        webhook_data = {
+            "pushURL": args.url,
+            "method": "POST",
+            "event": "response.created",
+            "sendFields": True,
+            "fieldsKey": "label",
+            "displayName": args.name or args.url,
+            "active": True,
+            "creator": "user",
+        }
+        if args.headers:
+            webhook_data["headers"] = json.loads(args.headers)
+        body = {"flowID": args.flow_id, "data": webhook_data}
     dump(await api_call(page, "/webhook/create", method="POST", body=body))
 
 
 async def cmd_webhook_update(page, args):
-    """POST /webhook/update <webhook-object>
-       Must include flowID and id fields."""
+    """POST /webhook/update {flowID: string, hookID: string, data: {<fields>}}
+       Reads full webhook data from stdin. Must include all fields."""
     dump(await api_call(page, "/webhook/update", method="POST", body=read_stdin_json()))
 
 
 async def cmd_webhook_delete(page, args):
-    """POST /webhook/delete {flowID: string, id: string}"""
+    """POST /webhook/delete {flowID: string, hookID: string}"""
     dump(await api_call(page, "/webhook/delete", method="POST",
-                        body={"flowID": args.flow_id, "id": args.webhook_id}))
+                        body={"flowID": args.flow_id, "hookID": args.webhook_id}))
 
 
 # ---------------------------------------------------------------------------
@@ -966,10 +975,11 @@ examples:
     p.add_argument("--headers", help='JSON headers (e.g. \'{"X-Key": "val"}\')')
     p.add_argument("--stdin", action="store_true",
                    help="Read full webhook JSON from stdin instead")
-    p = sub.add_parser("webhook-update", help="Update a webhook (JSON from stdin)")
+    p = sub.add_parser("webhook-update",
+                       help="Update a webhook (JSON from stdin: {flowID, hookID, data: {...}})")
     p = sub.add_parser("webhook-delete", help="Delete a webhook")
     p.add_argument("flow_id", help="Flow ID")
-    p.add_argument("webhook_id", help="Webhook ID")
+    p.add_argument("webhook_id", help="Webhook ID (hookID)")
 
     # -- Integrations --
     sub.add_parser("integrations", help="List connected integrations")
