@@ -2,17 +2,53 @@
 
 Unofficial CLI for the [Heyflow](https://heyflow.app) form builder. Since Heyflow doesn't offer a public API, this tool connects to a running Chromium instance via the Chrome DevTools Protocol (CDP) and makes authenticated calls to Heyflow's internal endpoints from within the browser session.
 
-**55 commands** covering flows, responses, webhooks, domains, A/B tests, backups, integrations, media, organization, billing, and more.
+**57 commands** covering flows, responses, webhooks, domains, A/B tests, backups, integrations, media, organization, billing, and more.
 
 > **Disclaimer:** This is an unofficial tool. It relies on internal APIs that may change without notice. Use at your own risk.
 
 ## How it works
 
+```mermaid
+graph LR
+    CLI["heyflow.py"]
+    CDP["Chromium<br/><small>logged in, port 9222</small>"]
+    Builder["builder.prd.heyflow.com<br/><small>Main API</small>"]
+    Auth["auth.prd.heyflow.com<br/><small>Sessions & OAuth</small>"]
+    Deploy["deploy/cloudstorage<br/><small>Publishing</small>"]
+
+    CLI -- "CDP<br/>WebSocket" --> CDP
+    CDP -- "fetch() + cookie + JWT" --> Builder
+    CDP -- "fetch() + cookie" --> Auth
+    Builder --> Deploy
+
+    style CLI fill:#2b2b2b,stroke:#5BC06B,color:#fff
+    style CDP fill:#1a73e8,stroke:#1a73e8,color:#fff
+    style Builder fill:#5BC06B,stroke:#5BC06B,color:#fff
+    style Auth fill:#f59e0b,stroke:#f59e0b,color:#fff
+    style Deploy fill:#5BC06B,stroke:#5BC06B,color:#fff
 ```
-┌──────────┐     CDP      ┌──────────────┐   fetch()   ┌──────────────────────┐
-│ heyflow  │────────────►  │   Chromium    │────────────►│  builder.prd.        │
-│   .py    │  (port 9222)  │  (logged in)  │  + cookie   │  heyflow.com         │
-└──────────┘               └──────────────┘   + JWT      └──────────────────────┘
+
+```mermaid
+sequenceDiagram
+    participant CLI as heyflow.py
+    participant CDP as Chromium (CDP)
+    participant API as Heyflow API
+
+    CLI->>CDP: connect over WebSocket :9222
+    CDP-->>CLI: page context ready
+
+    CLI->>CDP: page.evaluate(fetch(...))
+    Note over CDP: Reads JWT from localStorage<br/>Sends cookie + Authorization header
+    CDP->>API: GET /flow-meta/list
+    API-->>CDP: {owned: [...], shared: [...]}
+    CDP-->>CLI: JSON result
+
+    Note over CLI,API: If JWT expired (401):
+    CLI->>CDP: page.reload()
+    Note over CDP: App mints fresh JWT<br/>(1-hour TTL, from 7-day session cookie)
+    CLI->>CDP: retry fetch()
+    CDP->>API: GET /flow-meta/list
+    API-->>CDP: 200 OK
 ```
 
 1. You log into Heyflow in a Chromium browser with remote debugging enabled.
@@ -109,6 +145,7 @@ python heyflow.py account --json | jq .
 | **Domains** | `domains`, `domain-add`, `domain-connect`, `domain-delete` |
 | **Webhooks** | `webhooks`, `webhook-create`, `webhook-update`, `webhook-delete` |
 | **Integrations** | `integrations`, `integration-flags`, `integration-add`, `integration-delete` |
+| **Brand & Modules** | `brandfetch`, `modules` |
 | **Media** | `media`, `media-folders` |
 | **Organization** | `org`, `org-members` |
 | **Account** | `account`, `features`, `limits`, `billing`, `invoices`, `customer`, `usage` |
