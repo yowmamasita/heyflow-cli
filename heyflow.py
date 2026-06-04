@@ -647,6 +647,38 @@ async def cmd_integration_delete(page, args):
 
 
 # ---------------------------------------------------------------------------
+# Brand & modules
+# ---------------------------------------------------------------------------
+
+
+async def cmd_brandfetch(page, args):
+    """POST /brandfetch {domain: string}
+       Extracts brand colors, logos, and fonts from a domain via Brandfetch."""
+    data = await api_call(page, "/brandfetch", method="POST", body={"domain": args.domain})
+    if args.json:
+        return dump(data)
+
+    if not isinstance(data, dict):
+        return dump(data)
+
+    print("Colors:")
+    for c in data.get("colors", []):
+        print(f"  {c.get('hex', '?'):<10} {c.get('type', '?')}")
+    print("\nLogos:")
+    for logo in data.get("logos", []):
+        print(f"  [{logo.get('theme', '?')}] {logo.get('src', '?')}")
+    print("\nFonts:")
+    for font in data.get("fonts", []):
+        print(f"  {font.get('name', '?'):<20} type={font.get('type', '?'):<10} origin={font.get('origin', '?')}")
+
+
+async def cmd_modules(page, args):
+    """GET /flows/{id}/modules -> [{moduleID, isActive}, ...]
+       Lists active add-on modules (e.g. phone number validation) for a flow."""
+    dump(await api_call(page, f"/flows/{args.id}/modules"))
+
+
+# ---------------------------------------------------------------------------
 # Media library
 # ---------------------------------------------------------------------------
 
@@ -991,6 +1023,12 @@ examples:
     p.add_argument("provider", help="Provider name")
     p.add_argument("entity_id", help="Auth entity ID")
 
+    # -- Brand & Modules --
+    p = sub.add_parser("brandfetch", help="Extract brand colors/logos/fonts from a domain")
+    p.add_argument("domain", help="Domain name (e.g. enter.de)")
+    p = sub.add_parser("modules", help="List active add-on modules for a flow")
+    p.add_argument("id")
+
     # -- Media --
     sub.add_parser("media", help="List media files")
     sub.add_parser("media-folders", help="List media folders")
@@ -1073,6 +1111,8 @@ examples:
             "integration-flags": cmd_integration_flags,
             "integration-add": cmd_integration_add,
             "integration-delete": cmd_integration_delete,
+            "brandfetch": cmd_brandfetch,
+            "modules": cmd_modules,
             "media": cmd_media,
             "media-folders": cmd_media_folders,
             "org": cmd_org,
