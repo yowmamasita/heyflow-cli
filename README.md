@@ -77,8 +77,13 @@ python heyflow.py webhooks FLOW_ID
 # Delete a webhook
 python heyflow.py webhook-delete FLOW_ID WEBHOOK_ID
 
-# Duplicate a flow
-python heyflow.py flow-create "My New Flow" --source EXISTING_FLOW_ID
+# Duplicate a flow (--source is required, use internal flow ID not slug)
+# Find IDs with: python heyflow.py flows --json | jq '.[].id'
+python heyflow.py flow-create "My New Flow" --source tO7sk2vgtq2m8hgiI8Vh
+python heyflow.py flow-create "Copy With Hooks" --source ID --with-integrations
+
+# Publish a flow to production
+python heyflow.py flow-publish FLOW_ID
 
 # Go live / take offline
 python heyflow.py flow-activate FLOW_ID

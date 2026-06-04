@@ -247,13 +247,41 @@ async def cmd_flow_slug(page, args):
 
 
 async def cmd_flow_create(page, args):
-    """POST /create {title: string, sourceFlowId?: string,
-                     shouldDuplicateIntegrations?: bool, theme?: obj, logo?: obj}"""
-    body = {"title": args.title}
-    if args.source:
-        body["sourceFlowId"] = args.source
-        body["shouldDuplicateIntegrations"] = args.with_integrations
-    dump(await api_call(page, "/create", method="POST", body=body))
+    """POST /create {title: string, sourceFlowId: string,
+                     shouldDuplicateIntegrations: bool, theme?: obj, logo?: obj}
+
+    sourceFlowId is required -- Heyflow always creates from a source.
+    Use an internal flow ID (e.g. tO7sk2vgtq2m8hgiI8Vh) not a slug.
+    To find internal IDs, run: flows --json | jq '.[].id'
+
+    If no --source is given, the flow list is shown to pick from."""
+    source = args.source
+    if not source:
+        # Show available flows to pick from
+        data = await api_call(page, "/flow-meta/list")
+        flows = data.get("owned", []) + data.get("shared", [])
+        flows.sort(key=lambda f: f.get("title", ""))
+        print("No --source given. Available flows to duplicate from:\n", file=sys.stderr)
+        for f in flows:
+            print(f"  {f.get('id'):<25} {f.get('title', '?')}", file=sys.stderr)
+        print(f"\nUsage: flow-create \"{args.title}\" --source FLOW_ID", file=sys.stderr)
+        sys.exit(1)
+
+    body = {
+        "title": args.title,
+        "sourceFlowId": source,
+        "shouldDuplicateIntegrations": args.with_integrations,
+    }
+    result = await api_call(page, "/create", method="POST", body=body)
+
+    if isinstance(result, dict) and "flowID" in result:
+        fid = result["flowID"]
+        # Set the slug to match the title
+        slug = args.title.lower().replace(" ", "-")
+        await api_call(page, f"/flow-meta/{fid}/slug", method="POST", body={"slug": slug})
+        result["slug"] = slug
+
+    dump(result)
 
 
 async def cmd_flow_delete(page, args):
@@ -279,14 +307,11 @@ async def cmd_flow_save(page, args):
 
 
 async def cmd_flow_publish(page, args):
-    """POST /deploy/cloudstorage/{id}
-       {publishVariants: string[], buildSelfContained: bool,
-        shouldCheckSensitiveFields: bool}"""
-    body = {
-        "publishVariants": args.variants.split(",") if args.variants else [],
-        "buildSelfContained": False,
-        "shouldCheckSensitiveFields": True,
-    }
+    """POST /deploy/cloudstorage/{id} {shouldCheckSensitiveFields: bool}
+
+    The server resolves which variants to publish automatically.
+    The UI also fires a post-publish insights trigger, but it's optional."""
+    body = {"shouldCheckSensitiveFields": True}
     dump(await api_call(page, f"/deploy/cloudstorage/{args.id}", method="POST", body=body))
 
 
@@ -838,11 +863,11 @@ examples:
     p = sub.add_parser("flow-slug", help="Set a flow's URL slug")
     p.add_argument("id")
     p.add_argument("slug")
-    p = sub.add_parser("flow-create", help="Create a new flow")
-    p.add_argument("title")
-    p.add_argument("--source", help="Source flow ID to duplicate from")
+    p = sub.add_parser("flow-create", help="Create a new flow (always duplicates from source)")
+    p.add_argument("title", help="Title for the new flow")
+    p.add_argument("--source", help="Source flow ID to duplicate (internal ID, not slug)")
     p.add_argument("--with-integrations", action="store_true",
-                   help="Copy integrations from source")
+                   help="Also copy integrations/webhooks from source")
     p = sub.add_parser("flow-delete", help="Delete a flow")
     p.add_argument("id")
     p = sub.add_parser("flow-activate", help="Activate (go live)")
@@ -854,7 +879,6 @@ examples:
     p.add_argument("file", help="Path to flow JSON file")
     p = sub.add_parser("flow-publish", help="Deploy/publish a flow")
     p.add_argument("id")
-    p.add_argument("--variants", help="Comma-separated variant IDs to publish")
 
     # -- Responses --
     p = sub.add_parser("responses", help="Get response/submission data")
